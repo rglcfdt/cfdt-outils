@@ -22,7 +22,10 @@ SSH_KEY = Path.home() / ".ssh" / "cfdt_cfdt"
 
 UPLOAD_REMOTE_DIR = PurePosixPath("/opt/cfdt/data/imports")
 DOWNLOAD_REMOTE_ROOT = PurePosixPath("/opt/cfdt")
+UMAP_REMOTE_ROOT = PurePosixPath("/opt/cfdt/data/umap")
 LOCAL_DOWNLOAD_ENV = "CFDT_SCRIPTS_UNIX"
+UMAP_EXPORT_ENV = "UMAP_EXPORT_DIR"
+UMAP_INIT_EXTENSIONS = {".umap", ".json"}
 
 MAX_RETRIES = 5
 RETRY_DELAY_SECONDS = 5
@@ -67,6 +70,7 @@ class ScpTransferApp:
         self.remote_nodes = {}
 
         self.local_download_dir = self.get_local_download_dir()
+        self.umap_export_dir = self.get_environment_dir(UMAP_EXPORT_ENV)
 
         self.build_ui()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -83,11 +87,14 @@ class ScpTransferApp:
 
         self.upload_tab = ttk.Frame(self.notebook, padding=10)
         self.download_tab = ttk.Frame(self.notebook, padding=10)
+        self.umap_init_tab = ttk.Frame(self.notebook, padding=10)
         self.notebook.add(self.upload_tab, text="Windows -> VPS")
         self.notebook.add(self.download_tab, text="VPS -> Windows")
+        self.notebook.add(self.umap_init_tab, text="Init uMap")
 
         self.build_upload_tab()
         self.build_download_tab()
+        self.build_umap_init_tab()
 
         progress_frame = ttk.LabelFrame(self.root, text="Progression", padding=10)
         progress_frame.pack(fill="x", padx=10, pady=5)
@@ -143,71 +150,166 @@ class ScpTransferApp:
         self.upload_list.pack(side="left", fill="both", expand=True)
         upload_scroll.pack(side="right", fill="y")
 
+    def build_umap_init_tab(self):
+        """Construit l'onglet dédié au téléchargement des fichiers init uMap."""
+        toolbar = ttk.Frame(self.umap_init_tab)
+        toolbar.pack(fill="x")
+    
+        self.download_all_umap_init_button = ttk.Button(
+            toolbar,
+            text="Télécharger toutes les cartes init uMap",
+            command=self.start_download_all_umap_init,
+        )
+        self.download_all_umap_init_button.pack(side="left")
+    
+        self.cancel_umap_init_button = ttk.Button(
+            toolbar,
+            text="Annuler",
+            command=self.cancel,
+            state="disabled",
+        )
+        self.cancel_umap_init_button.pack(side="left", padx=8)
+    
+        destination = (
+            str(self.umap_export_dir / "init")
+            if self.umap_export_dir
+            else "variable absente"
+        )
+    
+        self.umap_destination_label = ttk.Label(
+            self.umap_init_tab,
+            text=f"Destination : %{UMAP_EXPORT_ENV}%\\init = {destination}",
+            padding=(0, 12, 0, 6),
+        )
+        self.umap_destination_label.pack(fill="x")
+    
+        ttk.Label(
+            self.umap_init_tab,
+            text=(
+                "Cette opération recherche tous les fichiers placés dans les "
+                f"dossiers init sous {UMAP_REMOTE_ROOT}, puis les télécharge "
+                f"dans le sous-répertoire init de %{UMAP_EXPORT_ENV}%."
+            ),
+            wraplength=900,
+            justify="left",
+        ).pack(fill="x", pady=(0, 8))
+    
+        ttk.Label(
+            self.umap_init_tab,
+            text=(
+                "Convention locale : <nom_de_la_carte>_init.umap. "
+                "Le suffixe _init n'est jamais ajouté deux fois."
+            ),
+            wraplength=900,
+            justify="left",
+        ).pack(fill="x")
+        
     def build_download_tab(self):
+        """Construit l'onglet de téléchargement VPS -> Windows."""
+    
+        # Barre d'outils
         toolbar = ttk.Frame(self.download_tab)
         toolbar.pack(fill="x")
-
+    
         self.refresh_remote_button = ttk.Button(
-            toolbar, text="Charger / actualiser l'arborescence", command=self.start_remote_refresh
+            toolbar,
+            text="Actualiser le VPS",
+            command=self.start_remote_refresh,
         )
         self.refresh_remote_button.pack(side="left")
-
+    
         self.start_download_button = ttk.Button(
-            toolbar, text="Télécharger la sélection", command=self.start_download, state="disabled"
+            toolbar,
+            text="Télécharger la sélection",
+            command=self.start_download,
+            state="disabled",
         )
         self.start_download_button.pack(side="left", padx=8)
-
+    
         self.cancel_download_button = ttk.Button(
-            toolbar, text="Annuler", command=self.cancel, state="disabled"
+            toolbar,
+            text="Annuler",
+            command=self.cancel,
+            state="disabled",
         )
         self.cancel_download_button.pack(side="left")
-
-        destination = str(self.local_download_dir) if self.local_download_dir else "variable absente"
+    
+        # Destination locale
+        destination = (
+            str(self.local_download_dir)
+            if self.local_download_dir
+            else "variable absente"
+        )
+    
         self.download_destination_label = ttk.Label(
             self.download_tab,
             text=f"Destination : %{LOCAL_DOWNLOAD_ENV}% = {destination}",
             padding=(0, 10, 0, 4),
         )
         self.download_destination_label.pack(fill="x")
-
+    
+        # Information
         ttk.Label(
             self.download_tab,
-            text=(
-                "Sélectionnez un ou plusieurs fichiers. L'arborescence située sous "
-                f"{DOWNLOAD_REMOTE_ROOT} sera conservée dans le répertoire Windows."
-            ),
-            padding=(0, 0, 0, 6),
+            text=f"Répertoire distant : {DOWNLOAD_REMOTE_ROOT}",
+            padding=(0, 0, 0, 8),
         ).pack(fill="x")
-
+    
+        # Arborescence distante
         tree_frame = ttk.Frame(self.download_tab)
         tree_frame.pack(fill="both", expand=True)
-
+    
         self.remote_tree = ttk.Treeview(
             tree_frame,
             columns=("type", "size"),
             show="tree headings",
             selectmode="extended",
         )
+    
         self.remote_tree.heading("#0", text="Nom")
         self.remote_tree.heading("type", text="Type")
         self.remote_tree.heading("size", text="Taille")
-        self.remote_tree.column("#0", width=560, minwidth=250)
-        self.remote_tree.column("type", width=100, anchor="center")
-        self.remote_tree.column("size", width=130, anchor="e")
-
-        tree_y = ttk.Scrollbar(tree_frame, orient="vertical", command=self.remote_tree.yview)
-        tree_x = ttk.Scrollbar(tree_frame, orient="horizontal", command=self.remote_tree.xview)
-        self.remote_tree.configure(yscrollcommand=tree_y.set, xscrollcommand=tree_x.set)
-
+    
+        self.remote_tree.column("#0", width=550, minwidth=250, stretch=True)
+        self.remote_tree.column("type", width=120, minwidth=90, stretch=False)
+        self.remote_tree.column("size", width=120, minwidth=90, stretch=False)
+    
+        scroll_y = ttk.Scrollbar(
+            tree_frame,
+            orient="vertical",
+            command=self.remote_tree.yview,
+        )
+    
+        scroll_x = ttk.Scrollbar(
+            tree_frame,
+            orient="horizontal",
+            command=self.remote_tree.xview,
+        )
+    
+        self.remote_tree.configure(
+            yscrollcommand=scroll_y.set,
+            xscrollcommand=scroll_x.set,
+        )
+    
         self.remote_tree.grid(row=0, column=0, sticky="nsew")
-        tree_y.grid(row=0, column=1, sticky="ns")
-        tree_x.grid(row=1, column=0, sticky="ew")
+        scroll_y.grid(row=0, column=1, sticky="ns")
+        scroll_x.grid(row=1, column=0, sticky="ew")
+    
         tree_frame.rowconfigure(0, weight=1)
         tree_frame.columnconfigure(0, weight=1)
-
-        self.remote_tree.bind("<<TreeviewSelect>>", self.on_remote_selection)
-        self.remote_tree.bind("<Double-1>", self.on_remote_double_click)
-
+    
+        # Gestion de la sélection
+        self.remote_tree.bind(
+            "<<TreeviewSelect>>",
+            self.on_remote_selection,
+        )
+    
+        # Double-clic sur un dossier : ouverture / fermeture
+        self.remote_tree.bind(
+            "<Double-1>",
+            self.on_remote_double_click,
+        )
+    
     # ------------------------------------------------------------------
     # Utilitaires communs
     # ------------------------------------------------------------------
@@ -236,16 +338,71 @@ class ScpTransferApp:
                 state="disabled" if running or not self.upload_files else "normal")
         self.ui(self.start_download_button.configure,
                 state="disabled" if running or not self.selected_remote_files() else "normal")
+        self.ui(
+            self.download_all_umap_init_button.configure,
+            state="disabled" if running else "normal",
+        )
         self.ui(self.cancel_upload_button.configure, state="normal" if running else "disabled")
         self.ui(self.cancel_download_button.configure, state="normal" if running else "disabled")
+        self.ui(self.cancel_umap_init_button.configure, state="normal" if running else "disabled")
 
     @staticmethod
-    def get_local_download_dir():
-        raw_value = os.environ.get(LOCAL_DOWNLOAD_ENV, "").strip().strip('"')
+    def get_environment_dir(variable_name: str):
+        raw_value = os.environ.get(variable_name, "").strip().strip('"')
         if not raw_value:
             return None
         return Path(os.path.expandvars(os.path.expanduser(raw_value))).resolve()
 
+    @classmethod
+    def get_local_download_dir(cls):
+        return cls.get_environment_dir(LOCAL_DOWNLOAD_ENV)
+
+    def validate_umap_export_dir(self):
+        self.umap_export_dir = self.get_environment_dir(UMAP_EXPORT_ENV)
+    
+        if self.umap_export_dir is None:
+            messagebox.showerror(
+                "Variable d'environnement absente",
+                f"La variable {UMAP_EXPORT_ENV} n'est pas définie.\n\n"
+                "Définissez-la sous Windows puis relancez l'application.\n"
+                f'[Environment]::SetEnvironmentVariable("{UMAP_EXPORT_ENV}", '
+                '"C:\\chemin\\vers\\exports_umap", "User")',
+            )
+            return False
+    
+        try:
+            # Création du répertoire racine UMAP_EXPORT_DIR
+            self.umap_export_dir.mkdir(
+                parents=True,
+                exist_ok=True,
+            )
+    
+            # Création du sous-répertoire dédié aux fichiers init
+            umap_init_dir = self.umap_export_dir / "init"
+            umap_init_dir.mkdir(
+                parents=True,
+                exist_ok=True,
+            )
+    
+            self.umap_destination_label.configure(
+                text=(
+                    f"Destination : %{UMAP_EXPORT_ENV}%\\init = "
+                    f"{umap_init_dir}"
+                )
+            )
+    
+        except OSError as exc:
+            messagebox.showerror(
+                "Destination uMap inaccessible",
+                (
+                    "Impossible de créer ou d'utiliser "
+                    f"{self.umap_export_dir / 'init'} :\n{exc}"
+                ),
+            )
+            return False
+    
+        return True
+    
     def show_missing_environment_error(self):
         messagebox.showerror(
             "Variable d'environnement absente",
@@ -688,6 +845,352 @@ class ScpTransferApp:
         finally:
             self.set_running(False)
 
+
+    # ------------------------------------------------------------------
+    # Téléchargement automatique des cartes init uMap
+    # ------------------------------------------------------------------
+    def start_download_all_umap_init(self):
+        if self.running:
+            return
+        if not self.validate_prerequisites() or not self.validate_umap_export_dir():
+            return
+        self.cancel_event.clear()
+        self.current_progress.configure(value=0)
+        self.total_progress.configure(value=0)
+        self.set_running(True)
+        threading.Thread(target=self.download_all_umap_init, daemon=True).start()
+
+    def collect_umap_init_files(self, sftp):
+        self.verify_remote_real_path(sftp, UMAP_REMOTE_ROOT)
+        files = []
+        stack = [UMAP_REMOTE_ROOT]
+        while stack:
+            if self.cancel_event.is_set():
+                raise TransferCancelled()
+            current = stack.pop()
+            try:
+                entries = sftp.listdir_attr(str(current))
+            except PermissionError as exc:
+                self.log(f"Accès refusé, dossier ignoré : {current} ({exc})")
+                continue
+            for attr in entries:
+                path = current / attr.filename
+                if stat.S_ISLNK(attr.st_mode):
+                    continue
+                if stat.S_ISDIR(attr.st_mode):
+                    stack.append(path)
+                elif (stat.S_ISREG(attr.st_mode)
+                      and path.parent.name.lower() == "init"
+                      and path.suffix.lower() in UMAP_INIT_EXTENSIONS):
+                    files.append(path)
+        return sorted(files, key=lambda path: str(path).lower())
+
+    @staticmethod
+    def normalise_umap_name(value: str) -> str:
+        text = unicodedata.normalize("NFKD", str(value))
+        text = text.encode("ascii", "ignore").decode("ascii").lower()
+        text = re.sub(r"[^a-z0-9]+", "_", text)
+        return re.sub(r"_+", "_", text).strip("_")
+
+    def local_umap_init_path(self, remote_path: PurePosixPath) -> Path:
+        if self.umap_export_dir is None:
+            raise RuntimeError(
+                f"La variable {UMAP_EXPORT_ENV} n'est pas définie."
+            )
+    
+        if remote_path.parent.name.lower() != "init":
+            raise ValueError(
+                f"Le fichier n'est pas dans un dossier init : {remote_path}"
+            )
+    
+        # Le répertoire parent de "init" correspond au nom de la carte.
+        #
+        # Exemple :
+        #
+        # /opt/cfdt/data/umap/interco_35/
+        #   cfdt_bzh_interco_35_cartographie_ouvriere/
+        #     init/
+        #       carte.umap
+        #
+        # donnera :
+        #
+        # UMAP_EXPORT_DIR/init/
+        #   cfdt_bzh_interco_35_cartographie_ouvriere_init.umap
+    
+        map_name = self.normalise_umap_name(
+            remote_path.parent.parent.name
+        )
+    
+        if not map_name:
+            map_name = (
+                self.normalise_umap_name(remote_path.stem)
+                or "carte_umap"
+            )
+    
+        # Évite :
+        # nom_carte_init_init.umap
+        if map_name.endswith("_init"):
+            map_name = map_name[:-5]
+    
+        extension = remote_path.suffix.lower()
+    
+        if extension not in UMAP_INIT_EXTENSIONS:
+            extension = ".umap"
+    
+        # IMPORTANT :
+        # local_root reste un objet Path.
+        local_root = (
+            self.umap_export_dir / "init"
+        ).resolve()
+    
+        # Sécurité : création du dossier si nécessaire.
+        local_root.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+    
+        destination = (
+            local_root
+            / f"{map_name}_init{extension}"
+        )
+    
+        # Vérification que la destination reste bien
+        # dans UMAP_EXPORT_DIR/init.
+        try:
+            destination.resolve().parent.relative_to(
+                local_root
+            )
+        except ValueError as exc:
+            raise PermissionError(
+                f"Destination locale interdite : {destination}"
+            ) from exc
+    
+        return destination
+
+    def download_one_umap_init(self, remote_path, index, total):
+        local_path = self.local_umap_init_path(remote_path)
+        partial_path = local_path.with_name(local_path.name + ".part")
+        for attempt in range(1, MAX_RETRIES + 1):
+            client = sftp = None
+            try:
+                if self.cancel_event.is_set():
+                    raise TransferCancelled()
+                client, sftp = self.connect()
+                self.verify_remote_real_path(sftp, remote_path)
+                attr = sftp.lstat(str(remote_path))
+                if not stat.S_ISREG(attr.st_mode):
+                    raise ValueError(f"Fichier distant invalide : {remote_path}")
+                remote_size = attr.st_size
+                offset = partial_path.stat().st_size if partial_path.exists() else 0
+                if offset > remote_size:
+                    partial_path.unlink()
+                    offset = 0
+                with sftp.file(str(remote_path), "rb") as source:
+                    source.seek(offset)
+                    with partial_path.open("ab" if offset else "wb") as target:
+                        received = offset
+                        while received < remote_size:
+                            if self.cancel_event.is_set():
+                                raise TransferCancelled()
+                            data = source.read(CHUNK_SIZE)
+                            if not data:
+                                break
+                            target.write(data)
+                            received += len(data)
+                            pct = received * 100 / remote_size if remote_size else 100
+                            total_pct = ((index - 1) + pct / 100) * 100 / total
+                            self.set_progress(
+                                f"Carte init {index}/{total} : {local_path.name} ({pct:.1f} %)",
+                                pct,
+                                total_pct,
+                            )
+                        target.flush()
+                        os.fsync(target.fileno())
+                if partial_path.stat().st_size != remote_size:
+                    raise IOError(f"Téléchargement incomplet : {remote_path}")
+                partial_path.replace(local_path)
+                self.log(f"OK : {remote_path} -> {local_path}")
+                return
+            except TransferCancelled:
+                raise
+            except (OSError, EOFError, socket.error, paramiko.SSHException) as exc:
+                self.log(f"Téléchargement interrompu : {exc}")
+                if attempt >= MAX_RETRIES:
+                    raise
+                self.wait_before_retry()
+            finally:
+                self.close_connection(sftp, client)
+
+    def clear_local_umap_init_dir(self):
+        """
+        Supprime tous les fichiers présents dans UMAP_EXPORT_DIR/init
+        avant le téléchargement de la nouvelle version des cartes init.
+    
+        Le répertoire init lui-même est conservé.
+        """
+        if self.umap_export_dir is None:
+            raise RuntimeError(
+                f"La variable {UMAP_EXPORT_ENV} n'est pas définie."
+            )
+    
+        init_dir = (self.umap_export_dir / "init").resolve()
+    
+        # Sécurité : on vérifie que l'on travaille bien dans
+        # UMAP_EXPORT_DIR/init.
+        expected_dir = (self.umap_export_dir.resolve() / "init").resolve()
+    
+        if init_dir != expected_dir:
+            raise PermissionError(
+                f"Répertoire de nettoyage interdit : {init_dir}"
+            )
+    
+        init_dir.mkdir(
+            parents=True,
+            exist_ok=True,
+        )
+    
+        deleted = 0
+    
+        for path in init_dir.iterdir():
+    
+            # On ne supprime que les fichiers.
+            # Les éventuels sous-répertoires sont conservés par sécurité.
+            if path.is_file():
+                path.unlink()
+                deleted += 1
+                self.log(f"Suppression locale : {path.name}")
+    
+        self.log(
+            f"Nettoyage terminé : {deleted} fichier(s) supprimé(s) "
+            f"dans {init_dir}."
+        )
+    
+        return deleted
+    
+    def download_all_umap_init(self):
+        client = sftp = None
+    
+        try:
+            self.ui(
+                self.current_label.configure,
+                text="Recherche des cartes init..."
+            )
+    
+            # ---------------------------------------------------------
+            # 1. Recherche des fichiers disponibles sur le VPS
+            # ---------------------------------------------------------
+            client, sftp = self.connect()
+    
+            remote_files = self.collect_umap_init_files(sftp)
+    
+            self.close_connection(sftp, client)
+            client = sftp = None
+    
+            # ---------------------------------------------------------
+            # 2. Sécurité :
+            #    si rien n'est trouvé sur le VPS, on conserve les
+            #    fichiers locaux existants.
+            # ---------------------------------------------------------
+            if not remote_files:
+                self.log(
+                    "Aucune carte init trouvée sur le VPS. "
+                    "Les fichiers locaux sont conservés."
+                )
+    
+                self.ui(
+                    messagebox.showwarning,
+                    "Aucune carte init",
+                    (
+                        f"Aucune carte init trouvée sous "
+                        f"{UMAP_REMOTE_ROOT}.\n\n"
+                        "Les fichiers locaux existants n'ont pas été supprimés."
+                    ),
+                )
+                return
+    
+            total = len(remote_files)
+    
+            self.log(
+                f"{total} carte(s) init trouvée(s) sur le VPS."
+            )
+    
+            # ---------------------------------------------------------
+            # 3. Nettoyage du répertoire local
+            # ---------------------------------------------------------
+            self.ui(
+                self.current_label.configure,
+                text="Nettoyage du répertoire local init..."
+            )
+    
+            deleted = self.clear_local_umap_init_dir()
+    
+            self.log(
+                f"Répertoire local nettoyé : "
+                f"{deleted} ancien(s) fichier(s) supprimé(s)."
+            )
+    
+            # ---------------------------------------------------------
+            # 4. Téléchargement des nouvelles versions
+            # ---------------------------------------------------------
+            self.ui(
+                self.current_label.configure,
+                text=f"Téléchargement de {total} carte(s) init..."
+            )
+    
+            for index, remote_path in enumerate(remote_files, 1):
+                self.download_one_umap_init(
+                    remote_path,
+                    index,
+                    total,
+                )
+    
+            # ---------------------------------------------------------
+            # 5. Terminé
+            # ---------------------------------------------------------
+            self.set_progress(
+                "Téléchargement des cartes init terminé",
+                100,
+                100,
+            )
+    
+            self.log(
+                f"Synchronisation terminée : "
+                f"{total} carte(s) init téléchargée(s)."
+            )
+    
+            self.ui(
+                messagebox.showinfo,
+                "Cartes uMap téléchargées",
+                (
+                    f"{total} carte(s) téléchargée(s).\n\n"
+                    f"Destination :\n"
+                    f"{self.umap_export_dir / 'init'}\n\n"
+                    "Le répertoire contient uniquement "
+                    "la dernière version récupérée depuis le VPS."
+                ),
+            )
+    
+        except TransferCancelled:
+            self.log(
+                "Téléchargement des cartes init annulé."
+            )
+    
+        except Exception as exc:
+            self.log(
+                f"ÉCHEC CARTES INIT : "
+                f"{type(exc).__name__}: {exc}"
+            )
+    
+            self.ui(
+                messagebox.showerror,
+                "Échec du téléchargement",
+                str(exc),
+            )
+    
+        finally:
+            self.close_connection(sftp, client)
+            self.set_running(False)
+            
     # ------------------------------------------------------------------
     # Fermeture, attente et nettoyage
     # ------------------------------------------------------------------
