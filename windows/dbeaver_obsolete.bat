@@ -10,7 +10,7 @@ rem Couleur de la police et du fond de la fenêtre
 color 0A
 
 rem Lire le fichier de properties
-set FICHIERINI=%~dp0config.ini
+set FICHIERINI=%~dp0config\config.ini
 for /f "usebackq tokens=1,2 delims==" %%a in ("%FICHIERINI%") do (call set %%a=%%b)
 set PATH=%MYPATH%;%PATH%
 

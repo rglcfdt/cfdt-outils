@@ -16,7 +16,7 @@ doskey py=python $*
 doskey pip=pip $*
 doskey venv=python -m venv .venv
 doskey activate=.venv\Scripts\activate.bat
-doskey freeze=pip freeze > requirements.txt
+doskey freeze=pip freeze ^> requirements.txt
 doskey installreq=pip install -r requirements.txt
 doskey streamlit=python -m streamlit $*
 doskey pytest=python -m pytest $*
@@ -36,7 +36,7 @@ REM Connexion locale
 doskey pglocal=psql -h localhost -U postgres $*
 
 REM Sauvegarde rapide
-doskey pgbackup=pg_dump -U postgres -Fc $1 > $1.dump
+doskey pgbackup=pg_dump -U postgres -Fc $1 ^> $1.dump
 
 REM ==================================================
 REM Alias Git

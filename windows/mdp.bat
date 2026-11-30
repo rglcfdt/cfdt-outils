@@ -12,7 +12,7 @@ rem Couleur de la police et du fond de la fenêtre
 color 0A
 
 rem Lire le fichier de properties
-set FICHIERINI=%~dp0config.ini
+set FICHIERINI=%~dp0config\config.ini
 for /f "usebackq tokens=1,2 delims==" %%a in ("%FICHIERINI%") do (call set %%a=%%b)
 set PATH=%MYPATH%;%PATH%
 
@@ -30,7 +30,7 @@ touch "%LOGFILE%"
 echo Debut de traitement 2>&1 | tee -a "%LOGFILE%"
 
 rem cd "C:\Users\rguillor\Documents\GitHub\"
-python mdp.py 2>&1 | tee -a "%LOGFILE%"
+python procedures\mdp.py 2>&1 | tee -a "%LOGFILE%"
 
 pause
 
